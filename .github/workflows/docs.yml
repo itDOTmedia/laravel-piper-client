@@ -1,0 +1,19 @@
+name: Docs
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  outline:
+    uses: itDOTmedia/laravel-workflows/.github/workflows/outline-docs.yml@v1
+    with:
+      outline-url: ${{ vars.OUTLINE_URL }}
+      document: ${{ vars.OUTLINE_DOCUMENT }}
+    secrets:
+      OUTLINE_API_TOKEN: ${{ secrets.OUTLINE_API_TOKEN }}
