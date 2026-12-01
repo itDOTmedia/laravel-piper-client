@@ -1,0 +1,49 @@
+# laravel-piper-client
+
+[laravel-piper-client](https://github.com/itDOTmedia/laravel-piper-client) ruft aus einer Laravel-App Piper-Prozeduren auf: Die App schickt Daten an das System hinter Piper oder liest sie bei Bedarf. Für die Gegenrichtung (das System ruft die App auf) gibt es [laravel-piper-link](https://github.com/itDOTmedia/laravel-piper-link).
+
+## Einbinden
+
+Im Starter Kit genügt beim Installieren `php artisan idm:install --piper`. In anderen Projekten:
+
+```bash
+composer config repositories.laravel-piper-client vcs https://github.com/itDOTmedia/laravel-piper-client
+composer require itdotmedia/laravel-piper-client
+```
+
+In der `.env` `PIPER_BASE_URL` und `PIPER_CONNECTION` (Lizenz der Piper-Verbindung) setzen, dann prüfen:
+
+```bash
+php artisan piper:ping
+```
+
+## Nutzung
+
+```php
+use Idm\LaravelPiperClient\Client;
+
+$rows = app(Client::class)->procedure('IDM_APP_GET_ARTIKEL', ['I_SEARCH' => 'Schraube'], limit: 500);
+```
+
+Schlägt der Aufruf fehl, wirft der Client eine `PiperRequestException`. `isUnavailable()` sagt, ob Piper nur gerade nicht erreichbar ist (später erneut versuchen) oder die Anfrage abgelehnt wurde. Parameter landen nie im Log, sie können Kundendaten enthalten.
+
+## Updates
+
+Projekte nehmen nur stabile Versionen an, das Paket braucht deshalb einen Release-Tag. Ohne Tag schlägt `composer require` fehl, und damit auch `idm:install --piper`. Projekte binden `^1.0` ein und bekommen neue v1-Versionen mit `composer update` oder als Dependabot-PR. Eine neue Hauptversion (`v2`) bringt Änderungen, die Anpassungen im Projekt brauchen, z. B. umbenannte Klassen oder Config-Keys. Sie kommt erst, wenn das Projekt die Versionsangabe anhebt.
+
+Neue Version veröffentlichen: Tag setzen und pushen. Release-Tags werden nie verschoben.
+
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+## Wenn etwas nicht klappt
+
+| Problem | Lösung |
+|---------|--------|
+| `composer require` findet keine passende Version | Das Repo hat noch keinen Release-Tag. Einen Tag wie `v1.0.0` setzen und pushen |
+| Fehler „PIPER_BASE_URL and PIPER_CONNECTION must be set.“ | Beide Werte in der `.env` setzen |
+| `piper:ping` meldet „Connection is not loaded“ | Die Lizenz in `PIPER_CONNECTION` ist in Piper nicht geladen |
+
+Technische Details stehen im [README auf GitHub](https://github.com/itDOTmedia/laravel-piper-client#readme).

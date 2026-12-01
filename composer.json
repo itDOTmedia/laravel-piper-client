@@ -1,0 +1,41 @@
+{
+    "name": "itdotmedia/laravel-piper-client",
+    "description": "Call Piper (GDI) procedures from your Laravel project.",
+    "type": "library",
+    "license": "proprietary",
+    "autoload": {
+        "psr-4": {
+            "Idm\\LaravelPiperClient\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Idm\\LaravelPiperClient\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Idm\\LaravelPiperClient\\PiperClientServiceProvider"
+            ]
+        }
+    },
+    "authors": [
+        {
+            "name": "itDOTmedia"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "illuminate/console": "^12.0|^13.0",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpunit/phpunit": "^11.5|^12.0|^13.0"
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}
