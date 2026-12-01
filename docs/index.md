@@ -34,8 +34,8 @@ Projekte nehmen nur stabile Versionen an, das Paket braucht deshalb einen Releas
 Neue Version veröffentlichen: Tag setzen und pushen. Release-Tags werden nie verschoben.
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 ## Wenn etwas nicht klappt

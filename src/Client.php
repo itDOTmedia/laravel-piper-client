@@ -24,7 +24,6 @@ class Client
 
     public function procedure(string $name, array $parameters = [], ?int $limit = null, ?int $offset = null, bool $emptyOn404 = false): array
     {
-        // Parameters must be a JSON object, also when empty.
         $body = array_filter([
             'Parameters' => (object) $parameters,
             'Limit' => $limit,
@@ -35,7 +34,6 @@ class Client
             $response = $this->createRequest()->put("/procedures/{$name}", $body);
         } catch (ConnectionException $e) {
             Log::error('Piper is not reachable.', ['procedure' => $name]);
-
             throw new PiperRequestException($name, null, $e);
         }
 
@@ -44,12 +42,8 @@ class Client
         }
 
         if (! $response->successful()) {
-            // Never log the parameters: they may contain customer data.
             Log::error('Piper procedure failed.', ['procedure' => $name, 'status' => $response->status()]);
-
-            // Reason kept out of the message, so error reporting does not log what Piper echoes back.
             $reason = $response->json('Messages') ?? $response->body();
-
             throw new PiperRequestException($name, $response->status(), reason: is_string($reason) ? $reason : json_encode($reason));
         }
 

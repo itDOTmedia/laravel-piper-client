@@ -22,16 +22,13 @@ class ClientTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-
         config(['piper.base_url' => 'https://piper.test', 'piper.connection' => 'licence']);
     }
 
     public function test_ping_sends_the_connection_header(): void
     {
         Http::fake(['piper.test/connections/validate' => Http::response(['Messages' => 'OK'])]);
-
         $this->assertTrue(app(Client::class)->ping()->successful());
-
         Http::assertSent(fn (Request $request) => $request->url() === 'https://piper.test/connections/validate'
             && $request->hasHeader('Piper-Connection', 'licence'));
     }
@@ -39,7 +36,6 @@ class ClientTest extends TestCase
     public function test_ping_command_prints_the_message_when_the_connection_is_valid(): void
     {
         Http::fake(['piper.test/*' => Http::response(['Messages' => 'Connection is valid'])]);
-
         $this->artisan('piper:ping')
             ->expectsOutput('Connection is valid')
             ->assertSuccessful();
@@ -48,7 +44,6 @@ class ClientTest extends TestCase
     public function test_ping_command_prints_the_error_when_piper_rejects_the_connection(): void
     {
         Http::fake(['piper.test/*' => Http::response(['Messages' => 'Connection is not loaded'], 401)]);
-
         $this->artisan('piper:ping')
             ->expectsOutput('[401] Error in response:')
             ->expectsOutput('Connection is not loaded')
@@ -58,7 +53,6 @@ class ClientTest extends TestCase
     public function test_ping_command_fails_when_piper_is_not_reachable(): void
     {
         Http::fake(fn () => throw new ConnectionException('Connection timed out'));
-
         $this->artisan('piper:ping')
             ->expectsOutput('Piper is not reachable: Connection timed out')
             ->assertFailed();
@@ -67,9 +61,17 @@ class ClientTest extends TestCase
     public function test_ping_command_prints_the_body_when_the_response_is_not_json(): void
     {
         Http::fake(['piper.test/*' => Http::response('Bad Gateway', 502)]);
-
         $this->artisan('piper:ping')
             ->expectsOutput('Bad Gateway')
+            ->assertFailed();
+    }
+
+    public function test_ping_command_prints_messages_sent_as_a_list(): void
+    {
+        Http::fake(['piper.test/*' => Http::response(['Messages' => ['Connection is not loaded']], 401)]);
+
+        $this->artisan('piper:ping')
+            ->expectsOutput('["Connection is not loaded"]')
             ->assertFailed();
     }
 
@@ -81,9 +83,7 @@ class ClientTest extends TestCase
         ])]);
 
         $entries = app(Client::class)->procedure('IDM_APP_GET_ARTIKEL', ['I_SEARCH' => 'Schraube'], 500, 0);
-
         $this->assertSame([['ARTIKELNR' => '4711  ']], $entries);
-
         Http::assertSent(fn (Request $request) => $request->method() === 'PUT'
             && $request->url() === 'https://piper.test/procedures/IDM_APP_GET_ARTIKEL'
             && $request->hasHeader('Piper-Connection', 'licence')
@@ -95,27 +95,21 @@ class ClientTest extends TestCase
     public function test_procedure_sends_empty_parameters_as_an_object_and_omits_paging(): void
     {
         Http::fake(['piper.test/*' => Http::response(['Entries' => null])]);
-
         $this->assertSame([], app(Client::class)->procedure('IDM_APP_GET_ARTIKEL'));
-
         Http::assertSent(fn (Request $request) => $request->body() === '{"Parameters":{}}');
     }
 
     public function test_procedure_returns_no_rows_on_404_only_when_asked_to(): void
     {
         Http::fake(['piper.test/*' => Http::response(null, 404)]);
-
         $this->assertSame([], app(Client::class)->procedure('IDM_APP_GET_ARTIKEL', emptyOn404: true));
-
         $this->expectException(PiperRequestException::class);
-
         app(Client::class)->procedure('IDM_APP_GET_ARTIKEL');
     }
 
     public function test_procedure_throws_a_rejection_on_a_client_error(): void
     {
         Http::fake(['piper.test/*' => Http::response(['Messages' => 'Invalid parameter'], 400)]);
-
         try {
             app(Client::class)->procedure('IDM_APP_ADD_BELEG', ['I_KUNDENNR' => 1]);
             $this->fail('No exception thrown.');
@@ -130,7 +124,6 @@ class ClientTest extends TestCase
     public function test_procedure_throws_unavailable_when_piper_is_down(): void
     {
         Http::fake(['piper.test/*' => Http::response(['Messages' => 'Connection is not loaded'], 401)]);
-
         try {
             app(Client::class)->procedure('IDM_APP_GET_ARTIKEL');
             $this->fail('No exception thrown.');
@@ -142,7 +135,6 @@ class ClientTest extends TestCase
     public function test_procedure_throws_unavailable_when_piper_is_not_reachable(): void
     {
         Http::fake(fn () => throw new ConnectionException('Connection timed out'));
-
         try {
             app(Client::class)->procedure('IDM_APP_GET_ARTIKEL');
             $this->fail('No exception thrown.');
@@ -155,9 +147,7 @@ class ClientTest extends TestCase
     public function test_client_fails_loud_when_the_licence_is_missing(): void
     {
         config(['piper.connection' => '']);
-
         $this->expectException(RuntimeException::class);
-
         app(Client::class);
     }
 
@@ -165,7 +155,6 @@ class ClientTest extends TestCase
     {
         config(['piper.timeout' => '']);
         $client = app(Client::class);
-
         $this->assertSame(30, (fn () => $this->timeout)->call($client));
     }
 

@@ -16,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         php: ["8.3", "8.5"]
-    name: tests (PHP ${{ matrix.php }})
+        laravel: ["12.*", "13.*"]
+    name: tests (PHP ${{ matrix.php }}, Laravel ${{ matrix.laravel }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -24,6 +25,10 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: none
+
+      - run: composer require "illuminate/support:${LARAVEL}" --no-update --no-interaction
+        env:
+          LARAVEL: ${{ matrix.laravel }}
 
       - run: composer install --no-interaction --prefer-dist --no-progress
 
