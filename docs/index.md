@@ -4,6 +4,8 @@
 
 ## Einbinden
 
+Voraussetzungen: PHP ab 8.3 und Laravel 12 oder 13.
+
 Im Starter Kit genügt beim Installieren `php artisan idm:install --piper`. In anderen Projekten:
 
 ```bash
@@ -11,7 +13,7 @@ composer config repositories.laravel-piper-client vcs https://github.com/itDOTme
 composer require itdotmedia/laravel-piper-client
 ```
 
-In der `.env` `PIPER_BASE_URL` und `PIPER_CONNECTION` (Lizenz der Piper-Verbindung) setzen, dann prüfen:
+In der `.env` `PIPER_BASE_URL` und `PIPER_CONNECTION` (Lizenz der Piper-Verbindung) setzen. Optional legt `PIPER_TIMEOUT` das Timeout in Sekunden fest (Standard: 30). Dann prüfen:
 
 ```bash
 php artisan piper:ping
@@ -22,10 +24,12 @@ php artisan piper:ping
 ```php
 use Idm\LaravelPiperClient\Client;
 
-$rows = app(Client::class)->procedure('IDM_APP_GET_ARTIKEL', ['I_SEARCH' => 'Schraube'], limit: 500);
+$rows = app(Client::class)->procedure('IDM_APP_GET_ARTIKEL', ['I_SEARCH' => 'Schraube'], limit: 500, offset: 500);
 ```
 
-Schlägt der Aufruf fehl, wirft der Client eine `PiperRequestException`. `isUnavailable()` sagt, ob Piper nur gerade nicht erreichbar ist (später erneut versuchen) oder die Anfrage abgelehnt wurde. Parameter landen nie im Log, sie können Kundendaten enthalten.
+Der Aufruf gibt die `Entries` der Piper-Antwort als Array zurück, ohne Einträge `[]`. `limit` und `offset` blättern durch große Ergebnisse. Mit `emptyOn404: true` liefert ein 404 (nichts gefunden) `[]` statt einer Exception.
+
+Schlägt der Aufruf fehl, wirft der Client eine `PiperRequestException`. `isUnavailable()` sagt, ob Piper nur gerade nicht erreichbar ist (später erneut versuchen) oder die Anfrage abgelehnt wurde. Die Begründung von Piper steht in `$e->reason`. Parameter landen nie im Log, sie können Kundendaten enthalten.
 
 ## Updates
 
@@ -44,6 +48,7 @@ git push origin v1.0.0
 |---------|--------|
 | `composer require` findet keine passende Version | Das Repo hat noch keinen Release-Tag. Einen Tag wie `v1.0.0` setzen und pushen |
 | Fehler „PIPER_BASE_URL and PIPER_CONNECTION must be set.“ | Beide Werte in der `.env` setzen |
+| `piper:ping` meldet „Piper is not reachable“ | `PIPER_BASE_URL` prüfen und ob Piper vom Server aus erreichbar ist |
 | `piper:ping` meldet „Connection is not loaded“ | Die Lizenz in `PIPER_CONNECTION` ist in Piper nicht geladen |
 
 Technische Details stehen im [README auf GitHub](https://github.com/itDOTmedia/laravel-piper-client#readme).
