@@ -1,3 +1,4 @@
+# Copy of itDOTmedia/laravel-workflows outline-docs.yml: public repos cannot call reusable workflows from that private repo.
 name: Docs
 
 on:
@@ -6,14 +7,273 @@ on:
     paths: ['docs/**']
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: outline-docs-${{ github.repository }}
+  cancel-in-progress: false
 
 jobs:
-  outline:
-    uses: itDOTmedia/laravel-workflows/.github/workflows/outline-docs.yml@v1
-    with:
-      outline-url: ${{ vars.OUTLINE_URL }}
-      document: ${{ vars.OUTLINE_DOCUMENT }}
-    secrets:
-      OUTLINE_API_TOKEN: ${{ secrets.OUTLINE_API_TOKEN }}
+  sync:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Sync to Outline
+        env:
+          OUTLINE_URL: ${{ vars.OUTLINE_URL }}
+          OUTLINE_API_TOKEN: ${{ secrets.OUTLINE_API_TOKEN }}
+          DOCUMENT: ${{ vars.OUTLINE_DOCUMENT }}
+          SOURCE_REF: ${{ github.event.repository.default_branch || github.sha }}
+        shell: node {0}
+        run: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const crypto = require('node:crypto');
+
+          const env = process.env;
+          const fail = (msg) => { console.log(`::error::${msg}`); process.exit(1); };
+
+          if (!(env.DOCUMENT ?? '').trim()) {
+            console.log('::warning::Repository variable OUTLINE_DOCUMENT is not set, skipping the sync. Set it to the URL of the project\'s wiki page.');
+            process.exit(0);
+          }
+
+          let base;
+          try { base = new URL(env.OUTLINE_URL); } catch { fail('outline-url is empty or invalid. Set the organization variable OUTLINE_URL, e.g. https://wiki.example.com.'); }
+          if (base.protocol !== 'https:' && base.hostname !== 'localhost') fail('outline-url must use https.');
+          if (!env.OUTLINE_API_TOKEN) fail('Secret OUTLINE_API_TOKEN is not set.');
+          const docSegment = (env.DOCUMENT ?? '').trim().split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop();
+          const docRef = docSegment.match(/^(?:.*-)?([A-Za-z0-9]{10})$/)?.[1] ?? docSegment;
+          if (!/^[A-Za-z0-9-]+$/.test(docRef)) fail('document is invalid. Set the repository variable OUTLINE_DOCUMENT to the URL of the project\'s wiki page.');
+          const docsDir = path.posix.normalize(env.DOCS_PATH || 'docs').replace(/\/+$/, '');
+          if (docsDir.startsWith('..') || path.isAbsolute(docsDir)) fail('docs-path must be a folder inside the repository.');
+
+          let collectionId;
+          const repoUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}`;
+          const sourceUrl = (key) => `${repoUrl}/${key.endsWith('.md') ? 'blob' : 'tree'}/${env.SOURCE_REF}/${encodeURI(key)}`;
+          const sourceRe = new RegExp(`${repoUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(?:blob|tree)/[^/\\s)]+/([^\\s)]+)`, 'g');
+          const footerNote = 'automatisch synchronisiert, Änderungen in Outline werden überschrieben.';
+          const sourceKey = (text) => { const m = [...(text ?? '').matchAll(sourceRe)].pop(); return m && decodeURIComponent(m[1]); };
+
+          async function api(method, body) {
+            for (let attempt = 1; ; attempt++) {
+              const res = await fetch(new URL(`api/${method}`, base.href.replace(/\/?$/, '/')), {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${env.OUTLINE_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify(body),
+                signal: AbortSignal.timeout(30000),
+              });
+              // 429 means the request was not processed, so even a create is safe to repeat
+              if (res.status === 429 && attempt < 5) {
+                await new Promise((r) => setTimeout(r, (Number(res.headers.get('retry-after')) || 10) * 1000));
+                continue;
+              }
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok) throw Object.assign(new Error(`${method}: HTTP ${res.status} ${json.message ?? ''}`), { status: res.status });
+              return json;
+            }
+          }
+
+          async function children(parentDocumentId) {
+            const docs = [];
+            for (let offset = 0; ; offset += 100) {
+              const { data } = await api('documents.list', { collectionId, parentDocumentId, limit: 100, offset });
+              docs.push(...data.filter((d) => (d.parentDocumentId ?? null) === parentDocumentId));
+              if (data.length < 100) return docs;
+            }
+          }
+
+          const rootKey = `${docsDir}/index.md`;
+          if (!fs.existsSync(rootKey)) fail(`${rootKey} not found. It becomes the content of the project's wiki page.`);
+          const pages = [{ key: rootKey, file: rootKey, forceTitle: true, parentKey: null }];
+          const hasMarkdown = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive: true }).some((e) => e.isFile() && e.name.endsWith('.md') && !path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).some((s) => s.startsWith('.')));
+          function walk(dir, parentKey, skip) {
+            const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+            for (const entry of entries) {
+              if (entry.name.startsWith('.')) continue;
+              const p = `${dir}/${entry.name}`;
+              if (entry.isDirectory() && hasMarkdown(p)) {
+                const index = fs.existsSync(`${p}/index.md`) ? `${p}/index.md` : undefined;
+                const key = index ?? p;
+                pages.push({ key, file: index, title: entry.name, parentKey });
+                walk(p, key, index);
+              } else if (entry.isFile() && entry.name.endsWith('.md') && p !== skip) {
+                pages.push({ key: p, file: p, title: entry.name.replace(/\.md$/, ''), parentKey });
+              }
+            }
+          }
+          walk(docsDir, rootKey, rootKey);
+
+          const footer = (page) => `GitHub: [${env.GITHUB_REPOSITORY}](${repoUrl}) · Quelle: [${page.key}](${sourceUrl(page.key)}) · ${footerNote}`;
+          const imageTypes = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp' };
+
+          // shortcut: replaced images stay as unused attachments in Outline, clean up via attachments.delete if storage matters
+          async function imageUrl(file, doc, attachments) {
+            const content = fs.readFileSync(file);
+            const name = `${crypto.createHash('sha256').update(content).digest('hex').slice(0, 16)}-${path.posix.basename(file)}`;
+            const found = attachments.find((a) => a.name === name);
+            if (found) return found.url;
+            const contentType = imageTypes[path.posix.extname(file).slice(1).toLowerCase()];
+            const { data } = await api('attachments.create', { name, documentId: doc.id, contentType, size: content.length });
+            const target = new URL(data.mode === 'put' ? data.url : data.uploadUrl, base);
+            // the API token only goes to Outline itself, never to external storage such as S3
+            const auth = target.origin === base.origin ? { Authorization: `Bearer ${env.OUTLINE_API_TOKEN}` } : {};
+            let res;
+            if (data.mode === 'put') {
+              res = await fetch(target, { method: 'PUT', headers: { ...data.headers, ...auth }, body: content, signal: AbortSignal.timeout(60000) });
+            } else {
+              const form = new FormData();
+              for (const [k, v] of Object.entries(data.form ?? {})) form.append(k, v);
+              form.append('file', new Blob([content], { type: contentType }), name);
+              res = await fetch(target, { method: 'POST', headers: auth, body: form, signal: AbortSignal.timeout(60000) });
+            }
+            if (!res.ok) throw new Error(`Upload of ${file}: HTTP ${res.status}`);
+            attachments.push(data.attachment);
+            console.log(`uploaded ${file}`);
+            return data.attachment.url;
+          }
+
+          async function render(page) {
+            let text = page.file ? fs.readFileSync(page.file, 'utf8') : '';
+            // shortcut: only flat `key: value` lines are read and a removed key keeps its old value in Outline; use a YAML parser if more keys follow
+            const meta = {};
+            text = text.replace(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/, (m, block) => {
+              for (const [, k, v] of block.matchAll(/^(icon|color):[ \t]*(.*?)[ \t]*$/gm)) meta[k] = v.replace(/^(["'])(.*)\1$/, '$2');
+              return '';
+            });
+            if (meta.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(meta.color)) {
+              console.log(`::warning::${page.file}: color must be a hex color like #4E5C6E, ignored.`);
+              delete meta.color;
+            }
+            if (!meta.icon) delete meta.icon;
+            let title = page.title;
+            const h1 = text.match(/^\s*#\s+(.+?)\s*#*\s*(\n|$)/);
+            if (h1) {
+              if (!page.forceTitle) title = h1[1];
+              text = text.slice(h1[0].length);
+            }
+
+            const linkRe = /(!?)(\[[^\]]*\])\(([^)\s]+)/g;
+            const resolve = (target) => {
+              const [file, anchor] = target.split('#');
+              const resolved = (target.startsWith('/') ? file.slice(1) : path.posix.join(path.posix.dirname(page.file ?? `${page.key}/x`), file)).replace(/\/$/, '');
+              return { resolved, anchor: anchor === undefined ? '' : `#${anchor}` };
+            };
+            const isRelative = (target) => !/^([a-z][a-z0-9+.-]*:|#)/i.test(target);
+            const parts = text.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)/);
+            const images = new Map();
+            let attachments;
+            for (const [, bang, , target] of parts.filter((_, i) => i % 2 === 0).join('\n').matchAll(linkRe)) {
+              if (!bang || !isRelative(target)) continue;
+              const { resolved } = resolve(target);
+              const ext = path.posix.extname(resolved).slice(1).toLowerCase();
+              if (images.has(resolved) || !imageTypes[ext] || resolved.startsWith('..') || !fs.lstatSync(resolved, { throwIfNoEntry: false })?.isFile()) continue;
+              attachments ??= (await api('attachments.list', { documentId: page.doc.id, limit: 100 })).data;
+              images.set(resolved, await imageUrl(resolved, page.doc, attachments));
+            }
+            text = parts.map((part, i) => (i % 2 ? part : part.replace(linkRe, (m, bang, label, target) => {
+              if (!isRelative(target)) return m;
+              const { resolved, anchor } = resolve(target);
+              if (bang && images.has(resolved)) return `${bang}${label}(${images.get(resolved)}`;
+              const linked = !bang && pages.find((p) => p.file === resolved || p.key === resolved || p.file === `${resolved}/index.md`);
+              if (linked) return `${label}(${linked.doc.url}${anchor}`;
+              return `${bang}${label}(${repoUrl}/blob/${env.SOURCE_REF}/${resolved}${anchor}`;
+            }))).join('');
+            text = `${text.trim()}\n\n---\n\n${footer(page)}`;
+            return { title, text, meta };
+          }
+
+          async function main() {
+            const { data: root } = await api('documents.info', { id: docRef });
+            collectionId = root.collectionId;
+            if (root.text?.includes(footerNote) && sourceKey(root.text) !== rootKey) fail(`${root.title} is already synced from another repository or path.`);
+            pages[0].title = root.title;
+            const existing = new Map([[rootKey, root]]);
+            const duplicates = [];
+            async function collect(parentId) {
+              for (const doc of await children(parentId)) {
+                const key = sourceKey(doc.text);
+                if (!key) continue;
+                if (existing.has(key)) duplicates.push(doc);
+                else existing.set(key, doc);
+                await collect(doc.id);
+              }
+            }
+            await collect(root.id);
+
+            const stats = { created: 0, updated: 0, unchanged: 0, moved: 0, deleted: 0 };
+
+            for (const page of pages) {
+              const parentDocumentId = page.parentKey ? pages.find((p) => p.key === page.parentKey).doc.id : (root.parentDocumentId ?? undefined);
+              page.doc = existing.get(page.key);
+              existing.delete(page.key);
+              if (!page.doc) {
+                ({ data: page.doc } = await api('documents.create', { collectionId, parentDocumentId, title: page.title, text: footer(page), publish: true }));
+                page.created = true;
+                stats.created++;
+                console.log(`created  ${page.key}`);
+              } else if ((page.doc.parentDocumentId ?? undefined) !== parentDocumentId) {
+                await api('documents.move', { id: page.doc.id, collectionId, parentDocumentId });
+              }
+            }
+
+            for (const page of pages) {
+              const { title, text, meta } = await render(page);
+              const metaChanged = Object.entries(meta).some(([k, v]) => page.doc[k] !== v);
+              if (page.doc.title === title && page.doc.text.trim() === text.trim() && !metaChanged) {
+                if (!page.created) stats.unchanged++;
+                continue;
+              }
+              await api('documents.update', { id: page.doc.id, title, text, ...meta });
+              if (!page.created) {
+                stats.updated++;
+                console.log(`updated  ${page.key}`);
+              }
+            }
+
+            const childIds = new Map();
+            const walkTree = (nodes) => nodes.forEach((n) => { childIds.set(n.id, n.children.map((c) => c.id)); walkTree(n.children); });
+            walkTree((await api('collections.documents', { id: collectionId })).data);
+            for (const parent of pages) {
+              const wanted = pages.filter((p) => p.parentKey === parent.key).map((p) => p.doc.id);
+              const current = (childIds.get(parent.doc.id) ?? []).filter((id) => wanted.includes(id));
+              if (current.join() === wanted.join()) continue;
+              for (const [index, id] of wanted.entries()) await api('documents.move', { id, collectionId, parentDocumentId: parent.doc.id, index });
+              stats.moved += wanted.length;
+              console.log(`sorted   ${parent.key}`);
+            }
+
+            // Outline deletes a page with everything below it, so a page with hand-made pages below stays
+            async function hasManualPages(id) {
+              for (const d of await children(id)) if (!sourceKey(d.text) || (await hasManualPages(d.id))) return true;
+              return false;
+            }
+            for (const [key, doc] of [...existing, ...duplicates.map((d) => ['(duplicate)', d])]) {
+              try {
+                if (await hasManualPages(doc.id)) {
+                  console.log(`::warning::${key} was not deleted from Outline: pages created by hand are below it. Move them, then delete the page in Outline.`);
+                  continue;
+                }
+                await api('documents.delete', { id: doc.id, reason: key === '(duplicate)' ? 'Doppelte Seite aus dem Sync' : `${key} wurde im Repository gelöscht` });
+              } catch (e) {
+                if (e.status !== 404) throw e;
+                continue;
+              }
+              stats.deleted++;
+              console.log(`deleted  ${key}`);
+            }
+
+            const summary = `Outline: ${stats.created} created, ${stats.updated} updated, ${stats.unchanged} unchanged, ${stats.moved} sorted, ${stats.deleted} deleted. ${new URL(root.url, base)}`;
+            console.log(summary);
+            fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+          }
+
+          main().catch((e) => fail(e.message));
