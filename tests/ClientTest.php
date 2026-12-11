@@ -22,15 +22,25 @@ class ClientTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['piper.base_url' => 'https://piper.test', 'piper.connection' => 'licence']);
+        config(['piper.base_url' => 'https://piper.test', 'piper.api_key' => 'secret']);
     }
 
-    public function test_ping_sends_the_connection_header(): void
+    public function test_ping_sends_the_api_key_header(): void
     {
         Http::fake(['piper.test/connections/validate' => Http::response(['Messages' => 'OK'])]);
         $this->assertTrue(app(Client::class)->ping()->successful());
         Http::assertSent(fn (Request $request) => $request->url() === 'https://piper.test/connections/validate'
-            && $request->hasHeader('Piper-Connection', 'licence'));
+            && $request->hasHeader('X-API-Key', 'secret')
+            && ! $request->hasHeader('Piper-Connection'));
+    }
+
+    public function test_the_connection_header_is_sent_without_an_api_key(): void
+    {
+        config(['piper.api_key' => '', 'piper.connection' => 'licence']);
+        Http::fake(['piper.test/*' => Http::response(['Messages' => 'OK'])]);
+        app(Client::class)->ping();
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Piper-Connection', 'licence')
+            && ! $request->hasHeader('X-API-Key'));
     }
 
     public function test_ping_command_prints_the_message_when_the_connection_is_valid(): void
@@ -86,7 +96,7 @@ class ClientTest extends TestCase
         $this->assertSame([['ARTIKELNR' => '4711  ']], $entries);
         Http::assertSent(fn (Request $request) => $request->method() === 'PUT'
             && $request->url() === 'https://piper.test/procedures/IDM_APP_GET_ARTIKEL'
-            && $request->hasHeader('Piper-Connection', 'licence')
+            && $request->hasHeader('X-API-Key', 'secret')
             && (array) $request['Parameters'] === ['I_SEARCH' => 'Schraube']
             && $request['Limit'] === 500
             && $request['Offset'] === 0);
@@ -144,9 +154,9 @@ class ClientTest extends TestCase
         }
     }
 
-    public function test_client_fails_loud_when_the_licence_is_missing(): void
+    public function test_client_fails_loud_when_the_api_key_is_missing(): void
     {
-        config(['piper.connection' => '']);
+        config(['piper.api_key' => '']);
         $this->expectException(RuntimeException::class);
         app(Client::class);
     }

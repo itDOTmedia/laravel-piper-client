@@ -13,10 +13,10 @@ class PiperClientServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/piper.php', 'piper');
 
         $this->app->singleton(Client::class, function (): Client {
-            if (blank(config('piper.base_url')) || blank(config('piper.connection'))) {
-                throw new RuntimeException('PIPER_BASE_URL and PIPER_CONNECTION must be set.');
+            if (blank(config('piper.base_url')) || (blank(config('piper.api_key')) && blank(config('piper.connection')))) {
+                throw new RuntimeException('PIPER_BASE_URL and PIPER_API_KEY must be set.');
             }
-            return new Client(config('piper.base_url'), config('piper.connection'), (int) config('piper.timeout') ?: 30);
+            return new Client(config('piper.base_url'), config('piper.api_key'), config('piper.connection'), (int) config('piper.timeout') ?: 30);
         });
     }
 

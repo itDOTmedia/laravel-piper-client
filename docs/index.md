@@ -13,7 +13,7 @@ composer config repositories.laravel-piper-client vcs https://github.com/itDOTme
 composer require itdotmedia/laravel-piper-client
 ```
 
-In der `.env` `PIPER_BASE_URL` und `PIPER_CONNECTION` (Lizenz der Piper-Verbindung) setzen. Optional legt `PIPER_TIMEOUT` das Timeout in Sekunden fest (Standard: 30). Dann prüfen:
+In der `.env` `PIPER_BASE_URL` und `PIPER_API_KEY` (API-Key der Piper-Verbindung) setzen. Ältere Projekte mit `PIPER_CONNECTION` (Lizenz) laufen weiter, mit API-Key ist sie nicht nötig. Optional legt `PIPER_TIMEOUT` das Timeout in Sekunden fest (Standard: 30). Dann prüfen:
 
 ```bash
 php artisan piper:ping
@@ -46,8 +46,8 @@ git push origin v1.0.0
 
 | Problem | Lösung |
 |---------|--------|
-| `composer require` findet keine passende Version | Das Repo hat noch keinen Release-Tag. Einen Tag wie `v1.0.0` setzen und pushen |
-| Fehler „PIPER_BASE_URL and PIPER_CONNECTION must be set.“ | Beide Werte in der `.env` setzen |
+| Fehler „PIPER_BASE_URL and PIPER_API_KEY must be set.“ | Beide Werte in der `.env` setzen |
+| `piper:ping` meldet 401 `UNAUTHORIZED` | `PIPER_API_KEY` fehlt, ist falsch oder wurde in Piper widerrufen |
 | `piper:ping` meldet „Piper is not reachable“ | `PIPER_BASE_URL` prüfen und ob Piper vom Server aus erreichbar ist |
 | `piper:ping` meldet „Connection is not loaded“ | Die Lizenz in `PIPER_CONNECTION` ist in Piper nicht geladen |
 

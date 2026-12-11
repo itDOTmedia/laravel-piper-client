@@ -13,8 +13,10 @@ Set these in `.env`:
 
 ```dotenv
 PIPER_BASE_URL=
-PIPER_CONNECTION=   # licence of the Piper connection
+PIPER_API_KEY=      # API key of the Piper connection, sent as X-API-Key
 ```
+
+`PIPER_CONNECTION` (licence, sent as `Piper-Connection`) is the older way and still works when it is set; with an API key it is not needed.
 
 Check the connection:
 

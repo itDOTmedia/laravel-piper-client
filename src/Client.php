@@ -12,7 +12,8 @@ class Client
 {
     public function __construct(
         protected string $baseUrl,
-        protected string $connection,
+        protected ?string $apiKey = null,
+        protected ?string $connection = null,
         protected int $timeout = 30,
     ) {}
 
@@ -54,9 +55,10 @@ class Client
     {
         return Http::baseUrl($this->baseUrl)
             ->timeout($this->timeout)
-            ->withHeaders([
+            ->withHeaders(array_filter([
                 'Accept' => 'application/json',
+                'X-API-Key' => $this->apiKey,
                 'Piper-Connection' => $this->connection,
-            ]);
+            ], filled(...)));
     }
 }
